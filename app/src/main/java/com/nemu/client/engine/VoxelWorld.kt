@@ -55,7 +55,7 @@ class VoxelWorld(context: Context) {
     private fun load(): Boolean = try {
         val raw = preferences.getString(WORLD_KEY, null) ?: return false
         val json = JSONArray(raw)
-        if (json.length() != blocks.size()) return false
+        if (json.length() != blocks.size) return false
         for (i in blocks.indices) blocks[i] = json.optInt(i, AIR).coerceIn(AIR, WOOD)
         true
     } catch (_: Exception) {
