@@ -13,6 +13,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -48,7 +50,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page(val label: String) {
-    HOME("Home"), PACKS("Packs"), SETTINGS("Settings")
+    HOME("Home"), WORLD("World"), PACKS("Packs"), SETTINGS("Settings")
 }
 
 @Composable
@@ -70,6 +72,10 @@ private fun NemuApp() {
     var page by remember { mutableStateOf(Page.HOME) }
     var refresh by remember { mutableIntStateOf(0) }
     var note by remember { mutableStateOf("Your packs stay organized in one place.") }
+    val preferences = remember { context.getSharedPreferences("nemu_settings", Context.MODE_PRIVATE) }
+    var confirmBeforeDelete by remember {
+        mutableStateOf(preferences.getBoolean("confirm_before_delete", true))
+    }
     val packDir = remember { File(context.filesDir, "packs").apply { mkdirs() } }
     var packs by remember { mutableStateOf(packDir.listFiles()?.filter { it.isFile } ?: emptyList()) }
 
@@ -107,6 +113,7 @@ private fun NemuApp() {
                             Icon(
                                 when (item) {
                                     Page.HOME -> Icons.Default.Home
+                                    Page.WORLD -> Icons.Default.SportsEsports
                                     Page.PACKS -> Icons.Default.FolderOpen
                                     Page.SETTINGS -> Icons.Default.Settings
                                 },
@@ -131,11 +138,14 @@ private fun NemuApp() {
                     refresh = refresh,
                     onRefresh = { refresh++ },
                     onLaunch = { launchMinecraft(context) },
+                    onOpenWorld = { page = Page.WORLD },
                     onOpenPacks = { page = Page.PACKS }
                 )
+                Page.WORLD -> com.nemu.client.engine.GameScreen(Modifier.weight(1f))
                 Page.PACKS -> PacksPage(
                     packs = packs,
                     note = note,
+                    confirmBeforeDelete = confirmBeforeDelete,
                     onImport = { importPicker.launch(arrayOf("*/*")) },
                     onOpen = { openPack(context, it) },
                     onDelete = {
@@ -145,7 +155,23 @@ private fun NemuApp() {
                         }
                     }
                 )
-                Page.SETTINGS -> SettingsPage()
+                Page.SETTINGS -> SettingsPage(
+                    minecraftInstalled = isMinecraftInstalled(context),
+                    packCount = packs.size,
+                    packBytes = packs.sumOf { it.length() },
+                    confirmBeforeDelete = confirmBeforeDelete,
+                    onConfirmBeforeDeleteChange = {
+                        confirmBeforeDelete = it
+                        preferences.edit().putBoolean("confirm_before_delete", it).apply()
+                    },
+                    onLaunchMinecraft = { launchMinecraft(context) },
+                    onImportPack = { importPicker.launch(arrayOf("*/*")) },
+                    onClearPacks = {
+                        packs.forEach { it.delete() }
+                        reload()
+                        note = "All imported packs were removed from Nemu storage."
+                    }
+                )
             }
         }
     }
@@ -165,11 +191,11 @@ private fun TopBrand() {
         }
         Column(Modifier.padding(start = 11.dp)) {
             Text("NEMU CLIENT", fontWeight = FontWeight.Black, letterSpacing = 2.sp, fontSize = 14.sp)
-            Text("BEDROCK COMPANION", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+            Text("VOXEL GAME CLIENT", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
         }
         Spacer(Modifier.weight(1f))
         Surface(color = Color(0xFF142B35), shape = CircleShape) {
-            Text("0.2.1", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+            Text("0.3.0", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
         }
     }
 }
@@ -180,6 +206,7 @@ private fun HomePage(
     refresh: Int,
     onRefresh: () -> Unit,
     onLaunch: () -> Unit,
+    onOpenWorld: () -> Unit,
     onOpenPacks: () -> Unit
 ) {
     val context = LocalContext.current
@@ -193,8 +220,28 @@ private fun HomePage(
 
     Text("YOUR GAME SPACE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     Text("Ready when you are.", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-    Text("A simple home for your Bedrock setup.", color = Muted, fontSize = 12.sp)
+    Text("A voxel game world built by Nemu.", color = Muted, fontSize = 12.sp)
     Spacer(Modifier.height(18.dp))
+
+    Surface(
+        onClick = onOpenWorld,
+        color = Panel,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(color = Color(0xFF24536A), shape = RoundedCornerShape(13.dp)) {
+                Icon(Icons.Default.SportsEsports, null, tint = Cyan, modifier = Modifier.padding(11.dp).size(25.dp))
+            }
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text("NEMU VOXEL WORLD", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Enter your world", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Build, break and explore", color = Muted, fontSize = 11.sp)
+            }
+            Icon(Icons.Default.ChevronRight, null, tint = Muted)
+        }
+    }
+    Spacer(Modifier.height(14.dp))
 
     Box(
         Modifier.fillMaxWidth().background(
@@ -209,8 +256,8 @@ private fun HomePage(
                 }
                 Spacer(Modifier.width(11.dp))
                 Column {
-                    Text("MINECRAFT BEDROCK", fontSize = 10.sp, color = Color(0xFFB8D6E6), letterSpacing = 1.sp)
-                    Text(if (installed) "Game detected" else "Game not detected", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text("OPTIONAL EXTERNAL GAME", fontSize = 10.sp, color = Color(0xFFB8D6E6), letterSpacing = 1.sp)
+                    Text(if (installed) "Minecraft installed" else "Minecraft not detected", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.size(9.dp).background(if (installed) Color(0xFF67E6A5) else Color(0xFFFFB86B), CircleShape))
@@ -225,7 +272,7 @@ private fun HomePage(
             ) {
                 Icon(Icons.Default.PlayArrow, null)
                 Spacer(Modifier.width(6.dp))
-                Text(if (installed) "PLAY MINECRAFT" else "INSTALL MINECRAFT FIRST", fontWeight = FontWeight.Bold)
+                Text(if (installed) "OPEN MINECRAFT BEDROCK" else "MINECRAFT NOT INSTALLED", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -262,7 +309,7 @@ private fun HomePage(
     }
     Spacer(Modifier.height(12.dp))
     Text(
-        "Nemu is a companion launcher. It does not modify Minecraft's private files or rendering engine.",
+        "Nemu Voxel Engine is an independent block-world prototype. It does not load Minecraft worlds or use Minecraft's game engine.",
         color = Muted, fontSize = 10.sp
     )
 }
@@ -282,10 +329,12 @@ private fun InfoTile(label: String, value: String, modifier: Modifier) {
 private fun PacksPage(
     packs: List<File>,
     note: String,
+    confirmBeforeDelete: Boolean,
     onImport: () -> Unit,
     onOpen: (File) -> Unit,
     onDelete: (File) -> Unit
 ) {
+    var pendingDelete by remember { mutableStateOf<File?>(null) }
     Text("YOUR LIBRARY", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     Text("Resource Packs", fontSize = 27.sp, fontWeight = FontWeight.Bold)
     Text("Keep your Bedrock add-ons and packs together.", color = Muted, fontSize = 12.sp)
@@ -319,38 +368,163 @@ private fun PacksPage(
                         Text("${file.extension.uppercase()} • ${file.length() / 1024} KB", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp, start = 30.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                             Button(onClick = { onOpen(file) }, modifier = Modifier.weight(1f)) { Text("OPEN WITH MINECRAFT", fontSize = 10.sp) }
-                            OutlinedButton(onClick = { onDelete(file) }) { Text("Delete", fontSize = 10.sp) }
+                            OutlinedButton(onClick = {
+                                if (confirmBeforeDelete) pendingDelete = file else onDelete(file)
+                            }) { Text("Delete", fontSize = 10.sp) }
                         }
                     }
                 }
             }
         }
     }
+    pendingDelete?.let { file ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete resource pack?") },
+            text = { Text("Remove ${file.name} from Nemu's private storage?") },
+            confirmButton = {
+                TextButton(onClick = { pendingDelete = null; onDelete(file) }) { Text("DELETE") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("CANCEL") } }
+        )
+    }
 }
 
 @Composable
-private fun SettingsPage() {
-    Text("PREFERENCES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-    Text("Settings", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-    Text("The essentials for your launcher.", color = Muted, fontSize = 12.sp)
-    Spacer(Modifier.height(17.dp))
-    SettingCard("Appearance", "Nemu dark theme with cyan accents.", Icons.Default.Palette)
-    SettingCard("Game connection", "Opens the installed official Minecraft app.", Icons.Default.Link)
-    SettingCard("Pack storage", "Imported files are kept in Nemu's private app storage.", Icons.Default.Folder)
-    SettingCard("About Nemu", "Version 0.2.1 • Independent companion launcher.", Icons.Default.Info)
-}
+private fun SettingsPage(
+    minecraftInstalled: Boolean,
+    packCount: Int,
+    packBytes: Long,
+    confirmBeforeDelete: Boolean,
+    onConfirmBeforeDeleteChange: (Boolean) -> Unit,
+    onLaunchMinecraft: () -> Unit,
+    onImportPack: () -> Unit,
+    onClearPacks: () -> Unit
+) {
+    var showClearDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("PREFERENCES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        Text("Settings", fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("Manage the voxel client and imported pack files.", color = Muted, fontSize = 12.sp)
 
-@Composable
-private fun SettingCard(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp)) {
-        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = Cyan)
-            Column(Modifier.padding(start = 12.dp)) {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(detail, color = Muted, fontSize = 10.sp)
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(15.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Palette, null, tint = Cyan)
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text("Appearance", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("Nemu dark theme with cyan accents", color = Muted, fontSize = 11.sp)
+                    }
+                    Surface(color = Color(0xFF142B35), shape = CircleShape) {
+                        Text("DARK", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                    }
+                }
+                Text("The current release uses the dark Nemu theme.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
+
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(15.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Link, null, tint = Cyan)
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text("External Minecraft app", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(if (minecraftInstalled) "Minecraft Bedrock detected" else "Minecraft Bedrock not detected", color = Muted, fontSize = 11.sp)
+                    }
+                }
+                Button(
+                    onClick = onLaunchMinecraft,
+                    enabled = minecraftInstalled,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                ) {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("OPEN MINECRAFT")
+                }
+            }
+        }
+
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(15.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Folder, null, tint = Cyan)
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text("Pack storage", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("$packCount files • ${formatBytes(packBytes)} used", color = Muted, fontSize = 11.sp)
+                    }
+                }
+                Button(onClick = onImportPack, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Icon(Icons.Default.Add, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("IMPORT RESOURCE PACK")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Confirm before deleting", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Ask before removing a pack", fontSize = 10.sp, color = Muted)
+                    }
+                    Switch(checked = confirmBeforeDelete, onCheckedChange = onConfirmBeforeDeleteChange)
+                }
+                OutlinedButton(
+                    onClick = { showClearDialog = true },
+                    enabled = packCount > 0,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Delete, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("CLEAR ALL IMPORTED PACKS")
+                }
+            }
+        }
+
+        Surface(
+            onClick = { showAboutDialog = true },
+            color = Panel,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Info, null, tint = Cyan)
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Text("About Nemu", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Version 0.3.0 • Custom Voxel Engine", color = Muted, fontSize = 11.sp)
+                }
+                Icon(Icons.Default.ChevronRight, null, tint = Muted)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("Clear imported packs?") },
+            text = { Text("This removes all ${packCount} imported file(s) from Nemu's private storage. It does not uninstall Minecraft or delete packs already imported into Minecraft.") },
+            confirmButton = {
+                TextButton(onClick = { showClearDialog = false; onClearPacks() }) { Text("CLEAR") }
+            },
+            dismissButton = { TextButton(onClick = { showClearDialog = false }) { Text("CANCEL") } }
+        )
+    }
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            title = { Text("Nemu Client 0.3.0") },
+            text = { Text("Nemu 0.3.0 includes an independent experimental voxel engine with a locally saved test world. It is not Minecraft Bedrock-compatible and does not load Minecraft worlds or connect to Minecraft servers.") },
+            confirmButton = { TextButton(onClick = { showAboutDialog = false }) { Text("OK") } }
+        )
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
+    bytes < 1024L * 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    else -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
 }
 
 private fun getDisplayName(context: Context, uri: Uri): String? {
